@@ -1629,6 +1629,7 @@ body.soundscape-active #playlist-panel,body.soundscape-active #fx-panel{z-index:
 .fx-toggle.on{color:var(--fc-accent);border-color:rgba(0,245,212,.34);background:rgba(0,245,212,.07)}
 .fx-toggle .dot{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.18);transition:background .2s,box-shadow .2s}
 .fx-toggle.on .dot{background:var(--fc-accent);box-shadow:0 0 10px rgba(0,245,212,.45)}
+#t-audioEffects{width:100%;margin-bottom:9px;font-family:inherit;font-weight:600}
 .fx-toggle.dev-locked{cursor:not-allowed;color:rgba(255,255,255,.38);background:rgba(255,255,255,.018);border-color:rgba(255,255,255,.045)}
 .fx-toggle.dev-locked:hover{background:rgba(255,255,255,.026);border-color:rgba(255,255,255,.07)}
 .fx-toggle.dev-locked .dot{background:rgba(255,255,255,.10);box-shadow:none}
@@ -6195,9 +6196,10 @@ body:not(.tv-mode) [tabindex]:not([tabindex="-1"]):focus-visible{
 
   <div class="fx-fold" id="fx-audio-fold">
     <div class="fx-fold-head" onclick="document.getElementById('fx-audio-fold').classList.toggle('open')">
-      <span class="fx-fold-title"><strong>均衡器与播放</strong><small>淡入淡出 / 预设 / 频段</small></span><span class="arrow">▶</span>
+      <span class="fx-fold-title"><strong>均衡器与播放</strong><small id="audio-effects-summary">原声直通</small></span><span class="arrow">▶</span>
     </div>
     <div class="fx-fold-body">
+      <button type="button" class="fx-toggle" id="t-audioEffects" aria-pressed="false" onclick="togglePlaybackAudioEffects()" title="关闭时保留各项音效设置"><span>音效总开关</span><span id="audio-effects-status" aria-hidden="true">原声直通</span></button>
       <div class="fx-toggle-grid">
         <div class="fx-toggle" id="t-audioEq" onclick="toggleAudioEq()"><span>启用均衡器</span><span class="dot"></span></div>
       </div>
@@ -6965,8 +6967,10 @@ window.mobileNavigateBack = function() {
 // ============================================================
 var audio = null, audioCtx = null, source = null, analyser = null, beatAnalyser = null, gainNode = null, audioReady = false;
 var eqNodes = [], eqInputNode = null, eqOutputNode = null, preampGainNode = null;
-var soundFieldInputNode = null, reverbConvolverNode = null, reverbDryNode = null, reverbWetNode = null;
+var audioEffectsInputNode = null, audioEffectsRoute = [];
+var soundFieldInputNode = null, reverbConvolverNode = null, reverbDryNode = null, reverbWetNode = null, reverbOutputNode = null;
 var spatialPannerNode = null, orbitStereoPannerNode = null, spatialToneNode = null, masterCompressorNode = null, masterOutputNode = null;
+var smartDjGainNode = null;
 var stemInputNode = null, stemOutputNode = null, stemSplitterNode = null, stemMergerNode = null, stemMatrixNodes = [];
 var reverbImpulseSignature = '', spatialOrbitPhase = 0;
 var pitchInputNode = null, pitchShiftNode = null, pitchShiftInitPromise = null, pitchShiftSupported = true;
@@ -8032,20 +8036,17 @@ class MineradioPitchShiftProcessor extends AudioWorkletProcessor {
 registerProcessor('mineradio-pitch-shifter', MineradioPitchShiftProcessor);
 `;
 }
-function playbackGraphDestinationNode() {
-  return eqInputNode || gainNode || (audioCtx && audioCtx.destination) || null;
-}
 function reconnectPitchProcessingGraph() {
-  if (!pitchInputNode) return;
-  var destination = playbackGraphDestinationNode();
-  if (!destination) return;
+  if (!pitchInputNode || !audioEffectsInputNode) return;
   try { pitchInputNode.disconnect(); } catch (e) {}
   if (pitchShiftNode) {
     try { pitchShiftNode.disconnect(); } catch (e) {}
+  }
+  if (pitchShiftNode && playbackTuning.pitch !== 0) {
     pitchInputNode.connect(pitchShiftNode);
-    pitchShiftNode.connect(destination);
+    pitchShiftNode.connect(audioEffectsInputNode);
   } else {
-    pitchInputNode.connect(destination);
+    pitchInputNode.connect(audioEffectsInputNode);
   }
 }
 function createFallbackPitchShiftNode(ctx) {
@@ -8118,7 +8119,6 @@ function activateFallbackPitchShiftNode(reason) {
   if (reason) console.warn('[PlaybackTuning] using compatibility pitch processor', reason);
   pitchShiftNode = fallback;
   pitchShiftSupported = true;
-  reconnectPitchProcessingGraph();
   applyPitchShiftValue();
   updatePlaybackTuningUi();
   return pitchShiftNode;
@@ -8173,7 +8173,6 @@ function ensurePitchShiftNode() {
         updatePlaybackTuningUi();
       }
     };
-    reconnectPitchProcessingGraph();
     applyPitchShiftValue();
     pitchShiftSupported = true;
     updatePlaybackTuningUi();
@@ -8198,6 +8197,7 @@ function applyPitchShiftValue() {
     if (playbackTuning.pitch !== 0) ensurePitchShiftNode();
     return;
   }
+  reconnectPitchProcessingGraph();
   var ratio = playbackPitchRatio();
   try {
     if (pitchShiftNode.port && typeof pitchShiftNode.port.postMessage === 'function') pitchShiftNode.port.postMessage({ ratio:ratio });
@@ -8824,6 +8824,18 @@ function migrateLegacyEqGains(gains) {
     return 0;
   });
 }
+function configuredAudioEffects(settings) {
+  return {
+    eq: settings.enabled === true,
+    stem: (settings.vocalLevel != null && settings.vocalLevel !== 1) ||
+      (settings.accompanimentLevel != null && settings.accompanimentLevel !== 1),
+    reverb: Object.prototype.hasOwnProperty.call(AUDIO_ENVIRONMENTS, settings.environment) &&
+      settings.environment !== 'off',
+    spatial: settings.spatialEnabled === true,
+    master: settings.masterEnabled === true,
+    dj: settings.smartDj === true
+  };
+}
 function readAudioEffectsSettings() {
   try {
     var raw = JSON.parse(localStorage.getItem(AUDIO_EFFECTS_STORE_KEY) || '{}') || {};
@@ -8833,7 +8845,7 @@ function readAudioEffectsSettings() {
     var legacyEnvironmentValues={studio:[.75,.13],room:[.48,.18],hall:[3.4,.28],cinema:[2.6,.24],church:[6.2,.34],bathroom:[1.65,.38]};
     var legacyEnv=legacyEnvironmentValues[environment];
     if(legacyEnv&&Math.abs(reverbWet-legacyEnv[1])<.011){reverbWet=AUDIO_ENVIRONMENTS[environment].wet;if(Math.abs(reverbDecay-legacyEnv[0])<.06)reverbDecay=AUDIO_ENVIRONMENTS[environment].decay;}
-    return {
+    var settings = {
       enabled: raw.enabled === true,
       preset: Object.prototype.hasOwnProperty.call(EQ_PRESETS, raw.preset) ? raw.preset : 'flat',
       preamp: clampRange(Number(raw.preamp) || 0, -18, 12),
@@ -8843,17 +8855,20 @@ function readAudioEffectsSettings() {
       reverbDecay: reverbDecay,
       reverbWet: reverbWet,
       spatialEnabled: raw.spatialEnabled === true,
-      spatialDistance: clampRange(Number(raw.spatialDistance) || .15, 0, 1),
+      spatialDistance: clampRange(raw.spatialDistance == null ? .15 : Number(raw.spatialDistance), 0, 1),
       orbitSpeed: clampRange(Number(raw.orbitSpeed) || 0, 0, 1.5),
       stereoWidth: clampRange(raw.stereoWidth == null ? 1 : Number(raw.stereoWidth), 0, 2),
-      masterEnabled: raw.masterEnabled !== false,
+      masterEnabled: raw.masterEnabled === true,
       smartDj: raw.smartDj === true,
       vocalLevel: clampRange(raw.vocalLevel == null ? 1 : Number(raw.vocalLevel), 0, 1.5),
       accompanimentLevel: clampRange(raw.accompanimentLevel == null ? 1 : Number(raw.accompanimentLevel), 0, 1.5),
       eqGains: EQ_BANDS.map(function(_, i){ return clampRange(Number(gains[i]) || 0, -18, 18); })
     };
+    settings.outputEnabled = typeof raw.outputEnabled === 'boolean' ? raw.outputEnabled :
+      Object.values(configuredAudioEffects(settings)).some(Boolean);
+    return settings;
   } catch (e) {
-    return { enabled:false, preset:'flat', preamp:0, eqQ:1.25, environment:'off', roomSize:1, reverbDecay:1.2, reverbWet:0, spatialEnabled:false, spatialDistance:.15, orbitSpeed:0, stereoWidth:1, masterEnabled:true, smartDj:false, vocalLevel:1, accompanimentLevel:1, eqGains:EQ_BANDS.map(function(){ return 0; }) };
+    return { outputEnabled:false, enabled:false, preset:'flat', preamp:0, eqQ:1.25, environment:'off', roomSize:1, reverbDecay:1.2, reverbWet:0, spatialEnabled:false, spatialDistance:.15, orbitSpeed:0, stereoWidth:1, masterEnabled:false, smartDj:false, vocalLevel:1, accompanimentLevel:1, eqGains:EQ_BANDS.map(function(){ return 0; }) };
   }
 }
 var audioEffects = readAudioEffectsSettings();
@@ -32203,6 +32218,7 @@ async function doSearch(q, opts) {
 function saveAudioEffectsSettings() {
   try {
     setPersistentLocalStorageItem(AUDIO_EFFECTS_STORE_KEY, JSON.stringify({
+      outputEnabled: audioEffects.outputEnabled === true,
       enabled: audioEffects.enabled === true,
       preset: Object.prototype.hasOwnProperty.call(EQ_PRESETS, audioEffects.preset) ? audioEffects.preset : 'flat',
       preamp: clampRange(Number(audioEffects.preamp) || 0, -18, 12),
@@ -32215,7 +32231,7 @@ function saveAudioEffectsSettings() {
       spatialDistance: clampRange(Number(audioEffects.spatialDistance) || 0, 0, 1),
       orbitSpeed: clampRange(Number(audioEffects.orbitSpeed) || 0, 0, 1.5),
       stereoWidth: clampRange(audioEffects.stereoWidth == null ? 1 : Number(audioEffects.stereoWidth), 0, 2),
-      masterEnabled: audioEffects.masterEnabled !== false,
+      masterEnabled: audioEffects.masterEnabled === true,
       smartDj: audioEffects.smartDj === true,
       vocalLevel: clampRange(audioEffects.vocalLevel == null ? 1 : Number(audioEffects.vocalLevel), 0, 1.5),
       accompanimentLevel: clampRange(audioEffects.accompanimentLevel == null ? 1 : Number(audioEffects.accompanimentLevel), 0, 1.5),
@@ -32236,6 +32252,7 @@ function createEqChain(ctx) {
   eqInputNode = eqNodes[0] || null;
   eqOutputNode = eqNodes[eqNodes.length - 1] || null;
   for (var i = 0; i < eqNodes.length - 1; i++) eqNodes[i].connect(eqNodes[i + 1]);
+  eqOutputNode.connect(preampGainNode);
   applyAudioEffects();
 }
 function applyAudioEffects() {
@@ -32264,7 +32281,6 @@ function applyAudioEffects() {
       preampGainNode.gain.value = linear;
     }
   }
-  drawEqResponse();
 }
 function eqPresetPayload(name) {
   var preset = EQ_PRESETS[name] || EQ_PRESETS.flat;
@@ -32289,7 +32305,7 @@ function drawEqResponse() {
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,width,height);
   ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
   [-18,-9,0,9,18].forEach(function(db){ var y = height / 2 - db * (height - 18) / 36; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke(); });
-  var count = 180, values = new Array(count), enabled = audioEffects.enabled === true;
+  var count = 180, values = new Array(count), enabled = audioEffects.outputEnabled && audioEffects.enabled === true;
   for (var i = 0; i < count; i++) {
     var freq = 20 * Math.pow(1000, i / (count - 1));
     var db = enabled ? clampRange(Number(audioEffects.preamp) || 0, -18, 12) : 0;
@@ -32321,10 +32337,10 @@ function buildReverbImpulse(ctx, size, decay) {
   }
   return buffer;
 }
-function refreshReverbImpulse(force) {
+function refreshReverbImpulse() {
   if (!audioCtx || !reverbConvolverNode) return;
   var signature = [audioEffects.environment,audioEffects.roomSize.toFixed(2),audioEffects.reverbDecay.toFixed(2)].join('|');
-  if (!force && signature === reverbImpulseSignature) return;
+  if (signature === reverbImpulseSignature) return;
   reverbImpulseSignature = signature;
   reverbConvolverNode.buffer = buildReverbImpulse(audioCtx, audioEffects.roomSize, audioEffects.reverbDecay);
 }
@@ -32344,6 +32360,7 @@ function createSoundFieldChain(ctx) {
   reverbDryNode = ctx.createGain();
   reverbWetNode = ctx.createGain();
   reverbConvolverNode = ctx.createConvolver();
+  reverbOutputNode = ctx.createGain();
   spatialPannerNode = ctx.createPanner();
   spatialPannerNode.panningModel = 'HRTF';
   spatialPannerNode.distanceModel = 'inverse';
@@ -32355,17 +32372,49 @@ function createSoundFieldChain(ctx) {
   spatialToneNode.type = 'lowpass';
   masterCompressorNode = ctx.createDynamicsCompressor();
   masterOutputNode = ctx.createGain();
+  smartDjGainNode = ctx.createGain();
   soundFieldInputNode.connect(reverbDryNode);
   soundFieldInputNode.connect(reverbConvolverNode);
   reverbConvolverNode.connect(reverbWetNode);
-  reverbDryNode.connect(spatialPannerNode);
-  reverbWetNode.connect(spatialPannerNode);
+  reverbDryNode.connect(reverbOutputNode);
+  reverbWetNode.connect(reverbOutputNode);
   spatialPannerNode.connect(orbitStereoPannerNode);
-  orbitStereoPannerNode.connect(spatialToneNode);
-  spatialToneNode.connect(masterCompressorNode);
   masterCompressorNode.connect(masterOutputNode);
-  refreshReverbImpulse(true);
+  masterOutputNode.gain.value = .94;
+  masterCompressorNode.threshold.value = -4;
+  masterCompressorNode.knee.value = 12;
+  masterCompressorNode.ratio.value = 18;
+  masterCompressorNode.attack.value = .003;
+  masterCompressorNode.release.value = .14;
+  reverbImpulseSignature = '';
   applySoundFieldEffects(true);
+}
+function reconnectAudioEffectsGraph() {
+  if (!audioEffectsInputNode || !gainNode) return;
+  var route = [[null, audioEffectsInputNode]];
+  if (audioEffects.outputEnabled) {
+    var effects = configuredAudioEffects(audioEffects);
+    if (effects.eq) route.push([eqInputNode, preampGainNode]);
+    if (effects.stem) route.push([stemInputNode, stemOutputNode]);
+    if (effects.reverb) route.push([soundFieldInputNode, reverbOutputNode]);
+    if (effects.spatial) route.push([spatialPannerNode, orbitStereoPannerNode]);
+    if (effects.spatial || (effects.dj && audio && audio._smartDjStarted)) {
+      route.push([spatialToneNode, spatialToneNode]);
+    }
+    if (effects.master) route.push([masterCompressorNode, masterOutputNode]);
+    if (effects.dj) route.push([smartDjGainNode, smartDjGainNode]);
+  }
+  route.push([gainNode, null]);
+  if (route.length === audioEffectsRoute.length && route.every(function(stage, i){
+    return stage[0] === audioEffectsRoute[i][0] && stage[1] === audioEffectsRoute[i][1];
+  })) return;
+  for (var i = 1; i < audioEffectsRoute.length; i++) {
+    audioEffectsRoute[i - 1][1].disconnect(audioEffectsRoute[i][0]);
+  }
+  for (var j = 1; j < route.length; j++) {
+    route[j - 1][1].connect(route[j][0]);
+  }
+  audioEffectsRoute = route;
 }
 function applySoundFieldEffects(immediate) {
   if (!audioCtx || !soundFieldInputNode) return;
@@ -32374,28 +32423,24 @@ function applySoundFieldEffects(immediate) {
   var wet=audioEffects.environment==='off'?0:Math.max(clampRange(Number(audioEffects.reverbWet)||0,0,.8),envPreset.wet*.78);
   reverbWetNode.gain.setTargetAtTime(Math.min(1,wet*1.42),now,tau);
   reverbDryNode.gain.setTargetAtTime(Math.max(.42,1-wet*.58),now,tau);
-  var distance=audioEffects.spatialEnabled?clampRange(Number(audioEffects.spatialDistance)||0,0,1):0;
-  spatialToneNode.frequency.setTargetAtTime(20000-distance*9200,now,tau);
-  spatialToneNode.Q.setTargetAtTime(.5+distance*.9,now,tau);
-  masterCompressorNode.threshold.setTargetAtTime(audioEffects.masterEnabled!==false?-4:0,now,tau);
-  masterCompressorNode.knee.setTargetAtTime(audioEffects.masterEnabled!==false?12:0,now,tau);
-  masterCompressorNode.ratio.setTargetAtTime(audioEffects.masterEnabled!==false?18:1,now,tau);
-  masterCompressorNode.attack.setTargetAtTime(.003,now,tau);
-  masterCompressorNode.release.setTargetAtTime(.14,now,tau);
-  masterOutputNode.gain.setTargetAtTime(audioEffects.masterEnabled!==false?.94:1,now,tau);
-  refreshReverbImpulse(false);
+  if (!audio || !audio._smartDjStarted) {
+    var distance = audioEffects.spatialEnabled ? clampRange(Number(audioEffects.spatialDistance) || 0, 0, 1) : 0;
+    spatialToneNode.frequency.setTargetAtTime(20000 - distance * 9200, now, tau);
+    spatialToneNode.Q.setTargetAtTime(.5 + distance * .9, now, tau);
+  }
+  if (audioEffects.outputEnabled && audioEffects.environment !== 'off') refreshReverbImpulse();
 }
 function tickSpatialAudio(dt) {
-  if (!audioCtx || !spatialPannerNode) return;
-  var enabled=audioEffects.spatialEnabled===true, speed=enabled?clampRange(Number(audioEffects.orbitSpeed)||0,0,1.5):0;
+  if (!audioCtx || !spatialPannerNode || !audioEffects.outputEnabled || !audioEffects.spatialEnabled) return;
+  var speed=clampRange(Number(audioEffects.orbitSpeed)||0,0,1.5);
   spatialOrbitPhase=(spatialOrbitPhase+dt*speed*.82)%(Math.PI*2);
-  var distance=enabled?clampRange(Number(audioEffects.spatialDistance)||0,0,1):0;
-  var width=enabled?clampRange(audioEffects.stereoWidth==null?1:Number(audioEffects.stereoWidth),0,2):0;
+  var distance=clampRange(Number(audioEffects.spatialDistance)||0,0,1);
+  var width=clampRange(audioEffects.stereoWidth==null?1:Number(audioEffects.stereoWidth),0,2);
   var radius=distance*(.65+width*1.25), x=Math.sin(spatialOrbitPhase)*radius, z=.78+distance*2.8+Math.cos(spatialOrbitPhase)*radius*.7;
   var now=audioCtx.currentTime||0;
   if(spatialPannerNode.positionX){spatialPannerNode.positionX.setTargetAtTime(x,now,.025);spatialPannerNode.positionY.setTargetAtTime(0,now,.025);spatialPannerNode.positionZ.setTargetAtTime(z,now,.025);}
   else spatialPannerNode.setPosition(x,0,z);
-  if(orbitStereoPannerNode&&orbitStereoPannerNode.pan)orbitStereoPannerNode.pan.setTargetAtTime(enabled?Math.sin(spatialOrbitPhase)*Math.min(1,width*.72):0,now,.025);
+  if(orbitStereoPannerNode&&orbitStereoPannerNode.pan)orbitStereoPannerNode.pan.setTargetAtTime(Math.sin(spatialOrbitPhase)*Math.min(1,width*.72),now,.025);
 }
 function initAudio() {
   if (audioReady) return;
@@ -32405,6 +32450,8 @@ function initAudio() {
   beatAnalyser = audioCtx.createAnalyser();
   gainNode = audioCtx.createGain();
   pitchInputNode = audioCtx.createGain();
+  audioEffectsInputNode = audioCtx.createGain();
+  audioEffectsRoute = [];
   createEqChain(audioCtx);
   createStemSeparationChain(audioCtx);
   createSoundFieldChain(audioCtx);
@@ -32415,15 +32462,8 @@ function initAudio() {
   source.connect(analyser);
   source.connect(beatAnalyser);
   analyser.connect(pitchInputNode);
-  if (eqInputNode && eqOutputNode) {
-    pitchInputNode.connect(eqInputNode);
-    eqOutputNode.connect(preampGainNode);
-    preampGainNode.connect(stemInputNode);
-  } else {
-    pitchInputNode.connect(stemInputNode);
-  }
-  stemOutputNode.connect(soundFieldInputNode);
-  masterOutputNode.connect(gainNode);
+  reconnectPitchProcessingGraph();
+  reconnectAudioEffectsGraph();
   gainNode.connect(audioCtx.destination);
   configurePlaybackAudioElement(audio);
   if (playbackTuning.pitch !== 0) ensurePitchShiftNode();
@@ -37489,38 +37529,59 @@ function bindPlaybackProgressEvents(audioEl) {
   audioEl.addEventListener('timeupdate', smartDjProgressTick);
   audioEl.addEventListener('loadedmetadata', resetSmartDjTransition);
 }
-var smartDjIncomingFade=false;
+var smartDjIncomingFade=false, smartDjNextTrackTimer=null;
 function resetSmartDjTransition(){
-  if(audio){audio._smartDjTriggered=false;audio._smartDjStarted=false;}
-  if(masterOutputNode&&masterOutputNode.gain&&audioCtx){
-    var now=audioCtx.currentTime||0,normal=audioEffects.masterEnabled!==false?.94:1;
-    masterOutputNode.gain.cancelScheduledValues(now);
-    if(smartDjIncomingFade&&audioEffects.smartDj===true){
-      masterOutputNode.gain.setValueAtTime(.025,now);
-      masterOutputNode.gain.linearRampToValueAtTime(normal,now+1.8);
-      smartDjIncomingFade=false;
-      showToast('智能 DJ · 新曲淡入');
-    }else masterOutputNode.gain.setTargetAtTime(normal,now,.018);
+  var wasStarted = audio && audio._smartDjStarted;
+  if (audio) {
+    audio._smartDjTriggered = false;
+    audio._smartDjStarted = false;
   }
-  if(spatialToneNode&&spatialToneNode.frequency&&audioCtx){
-    var distance=audioEffects.spatialEnabled?clampRange(Number(audioEffects.spatialDistance)||0,0,1):0;
-    spatialToneNode.frequency.setTargetAtTime(20000-distance*9200,audioCtx.currentTime||0,.025);
+  if (smartDjNextTrackTimer !== null) {
+    clearTimeout(smartDjNextTrackTimer);
+    smartDjNextTrackTimer = null;
+  }
+  var fadeIn = smartDjIncomingFade && audioEffects.outputEnabled && audioEffects.smartDj === true;
+  smartDjIncomingFade = false;
+  if (smartDjGainNode && audioCtx) {
+    var now = audioCtx.currentTime || 0;
+    smartDjGainNode.gain.cancelScheduledValues(now);
+    if (fadeIn) {
+      smartDjGainNode.gain.setValueAtTime(.025, now);
+      smartDjGainNode.gain.linearRampToValueAtTime(1, now + 1.8);
+      showToast('智能 DJ · 新曲淡入');
+    } else {
+      smartDjGainNode.gain.setValueAtTime(1, now);
+    }
+  }
+  if (wasStarted) {
+    applySoundFieldEffects();
+    reconnectAudioEffectsGraph();
   }
 }
 function smartDjProgressTick(){
-  if(!audio||!audioCtx||!masterOutputNode||!isFinite(audio.duration)||audio.duration<=0)return;
-  var remaining=audio.duration-audio.currentTime;
-  if(audioEffects.smartDj!==true||playMode==='single'||remaining>8){if(remaining>10)resetSmartDjTransition();return;}
-  var normal=audioEffects.masterEnabled!==false?.94:1;
-  var progress=clamp01(remaining/8);
-  var fade=clampRange(Math.pow(progress,1.45),.015,1);
-  masterOutputNode.gain.setTargetAtTime(normal*fade,audioCtx.currentTime||0,.035);
-  if(spatialToneNode&&spatialToneNode.frequency)spatialToneNode.frequency.setTargetAtTime(720+19280*Math.pow(progress,1.85),audioCtx.currentTime||0,.045);
-  if(!audio._smartDjStarted){audio._smartDjStarted=true;showToast('智能 DJ · 滤波淡出转场');}
-  if(remaining<.38&&!audio._smartDjTriggered){
-    audio._smartDjTriggered=true;
-    smartDjIncomingFade=true;
-    setTimeout(function(){nextTrack();},80);
+  if (!audio || !audioCtx || !smartDjGainNode || !audioEffects.outputEnabled ||
+      audioEffects.smartDj !== true || !isFinite(audio.duration) || audio.duration <= 0) return;
+  var remaining = audio.duration - audio.currentTime;
+  if (playMode === 'single' || remaining > 8) {
+    if (audio._smartDjStarted) resetSmartDjTransition();
+    return;
+  }
+  var progress = clamp01(remaining / 8);
+  var fade = clampRange(Math.pow(progress, 1.45), .015, 1);
+  smartDjGainNode.gain.setTargetAtTime(fade, audioCtx.currentTime || 0, .035);
+  spatialToneNode.frequency.setTargetAtTime(720 + 19280 * Math.pow(progress, 1.85), audioCtx.currentTime || 0, .045);
+  if (!audio._smartDjStarted) {
+    audio._smartDjStarted = true;
+    reconnectAudioEffectsGraph();
+    showToast('智能 DJ · 滤波淡出转场');
+  }
+  if (remaining < .38 && !audio._smartDjTriggered) {
+    audio._smartDjTriggered = true;
+    smartDjIncomingFade = true;
+    smartDjNextTrackTimer = setTimeout(function(){
+      smartDjNextTrackTimer = null;
+      nextTrack();
+    }, 80);
   }
 }
 /**
@@ -42654,10 +42715,21 @@ function audioDbLabel(value) {
   return (value > 0 ? '+' : '') + value.toFixed(Math.abs(value % 1) > 0.01 ? 1 : 0) + 'dB';
 }
 function updateAudioEffectsControls() {
+  var outputEnabled = audioEffects.outputEnabled === true;
+  var processing = outputEnabled && Object.values(configuredAudioEffects(audioEffects)).some(Boolean);
+  var status = processing ? '音效已开启' : '原声直通';
+  var outputToggle = document.getElementById('t-audioEffects');
+  if (outputToggle) {
+    outputToggle.classList.toggle('on', outputEnabled);
+    outputToggle.setAttribute('aria-pressed', String(outputEnabled));
+    document.getElementById('audio-effects-status').textContent = status;
+    document.getElementById('audio-effects-summary').textContent = status;
+  }
   var toggle = document.getElementById('t-audioEq');
   if (toggle) toggle.classList.toggle('on', audioEffects.enabled === true);
+  var selectedPreset = processing ? (audioEffects.enabled ? audioEffects.preset : null) : 'flat';
   document.querySelectorAll('#audio-preset-seg [data-audio-preset]').forEach(function(btn){
-    btn.classList.toggle('active', btn.getAttribute('data-audio-preset') === audioEffects.preset);
+    btn.classList.toggle('active', btn.getAttribute('data-audio-preset') === selectedPreset);
   });
   var preamp = document.getElementById('audio-preamp');
   if (preamp) {
@@ -42684,10 +42756,24 @@ function updateAudioEffectsControls() {
     var valueOut=el.parentElement&&el.parentElement.querySelector('output');if(valueOut)valueOut.textContent=item[2]===100?Math.round(Number(el.value)*100)+'%':Number(el.value).toFixed(2);
   });
   var spatialToggle=document.getElementById('t-spatialAudio');if(spatialToggle)spatialToggle.classList.toggle('on',audioEffects.spatialEnabled===true);
-  var masterToggle=document.getElementById('t-smartMaster');if(masterToggle)masterToggle.classList.toggle('on',audioEffects.masterEnabled!==false);
+  var masterToggle=document.getElementById('t-smartMaster');if(masterToggle)masterToggle.classList.toggle('on',audioEffects.masterEnabled===true);
   var djToggle=document.getElementById('t-smartDj');if(djToggle)djToggle.classList.toggle('on',audioEffects.smartDj===true);
   [['audio-vocal-level','vocalLevel'],['audio-accompaniment-level','accompanimentLevel']].forEach(function(item){var el=document.getElementById(item[0]);if(!el)return;el.value=audioEffects[item[1]]==null?1:audioEffects[item[1]];var out=el.parentElement&&el.parentElement.querySelector('output');if(out)out.textContent=Math.round(Number(el.value)*100)+'%';});
   drawEqResponse();
+}
+function commitAudioEffectsChange(enableOutput) {
+  if (enableOutput) audioEffects.outputEnabled = true;
+  if (!audioEffects.outputEnabled || !audioEffects.smartDj) resetSmartDjTransition();
+  applyAudioEffects();
+  applyStemSeparation();
+  applySoundFieldEffects();
+  reconnectAudioEffectsGraph();
+  updateAudioEffectsControls();
+  saveAudioEffectsSettings();
+}
+function togglePlaybackAudioEffects() {
+  audioEffects.outputEnabled = !audioEffects.outputEnabled;
+  commitAudioEffectsChange();
 }
 function buildAudioEffectsControls() {
   var grid = document.getElementById('audio-eq-grid');
@@ -42713,9 +42799,7 @@ function buildAudioEffectsControls() {
     preamp.addEventListener('input', function(){
       audioEffects.preamp = clampRange(Number(preamp.value) || 0, -18, 12);
       audioEffects.preset = 'custom';
-      updateAudioEffectsControls();
-      applyAudioEffects();
-      saveAudioEffectsSettings();
+      commitAudioEffectsChange(audioEffects.enabled);
     });
   }
   var qControl = document.getElementById('audio-eq-q');
@@ -42725,7 +42809,7 @@ function buildAudioEffectsControls() {
       audioEffects.eqQ = clampRange(Number(qControl.value) || 1.25, 0.5, 4);
       audioEffects.preset = 'custom';
       audioEffects.enabled = true;
-      updateAudioEffectsControls(); applyAudioEffects(); saveAudioEffectsSettings();
+      commitAudioEffectsChange(true);
     });
   }
   EQ_BANDS.forEach(function(_, i){
@@ -42736,9 +42820,7 @@ function buildAudioEffectsControls() {
       audioEffects.eqGains[i] = clampRange(Number(el.value) || 0, -18, 18);
       audioEffects.preset = 'custom';
       audioEffects.enabled = true;
-      updateAudioEffectsControls();
-      applyAudioEffects();
-      saveAudioEffectsSettings();
+      commitAudioEffectsChange(true);
     });
   });
   [['audio-room-size','roomSize'],['audio-reverb-decay','reverbDecay'],['audio-reverb-wet','reverbWet'],['audio-spatial-distance','spatialDistance'],['audio-orbit-speed','orbitSpeed'],['audio-stereo-width','stereoWidth']].forEach(function(item){
@@ -42747,10 +42829,10 @@ function buildAudioEffectsControls() {
       audioEffects[item[1]]=Number(field.value);
       if(item[1]==='roomSize'||item[1].indexOf('reverb')===0)audioEffects.environment=audioEffects.environment==='off'?'studio':audioEffects.environment;
       if(item[1].indexOf('spatial')===0||item[1]==='orbitSpeed'||item[1]==='stereoWidth')audioEffects.spatialEnabled=true;
-      updateAudioEffectsControls();applySoundFieldEffects();saveAudioEffectsSettings();
+      commitAudioEffectsChange(true);
     });
   });
-  [['audio-vocal-level','vocalLevel'],['audio-accompaniment-level','accompanimentLevel']].forEach(function(item){var field=document.getElementById(item[0]);if(!field||field._stemBound)return;field._stemBound=true;field.addEventListener('input',function(){audioEffects[item[1]]=clampRange(Number(field.value),0,1.5);updateAudioEffectsControls();applyStemSeparation();saveAudioEffectsSettings();});});
+  [['audio-vocal-level','vocalLevel'],['audio-accompaniment-level','accompanimentLevel']].forEach(function(item){var field=document.getElementById(item[0]);if(!field||field._stemBound)return;field._stemBound=true;field.addEventListener('input',function(){audioEffects[item[1]]=clampRange(Number(field.value),0,1.5);commitAudioEffectsChange(configuredAudioEffects(audioEffects).stem);});});
   updateAudioEffectsControls();
   syncSciFiHudToggle();
   syncPlayerSpectrumToggle();
@@ -42762,54 +42844,60 @@ function setStemPreset(mode){
   if(mode==='vocal'){audioEffects.vocalLevel=1.5;audioEffects.accompanimentLevel=0;showToast('仅人声 · 伴奏声道已降至 0%');}
   else if(mode==='karaoke'){audioEffects.vocalLevel=0;audioEffects.accompanimentLevel=1.5;showToast('仅伴奏 · 中央人声已降至 0%');}
   else{audioEffects.vocalLevel=1;audioEffects.accompanimentLevel=1;showToast('已恢复原曲声场');}
-  updateAudioEffectsControls();applyStemSeparation();saveAudioEffectsSettings();
+  commitAudioEffectsChange(mode === 'vocal' || mode === 'karaoke');
 }
 function setAudioPreset(name) {
+  if (name === 'flat') {
+    audioEffects.outputEnabled = false;
+    commitAudioEffectsChange();
+    showToast('原声直通 · 已绕过播放音效');
+    return;
+  }
   var payload = eqPresetPayload(name);
-  audioEffects.enabled = name !== 'flat';
+  audioEffects.enabled = true;
   audioEffects.preset = payload.preset;
   audioEffects.preamp = payload.preamp;
   audioEffects.eqQ = payload.eqQ;
   audioEffects.eqGains = payload.eqGains.slice();
-  updateAudioEffectsControls();
-  applyAudioEffects();
-  saveAudioEffectsSettings();
+  commitAudioEffectsChange(true);
   showToast('音效预设: ' + (EQ_PRESETS[name] && EQ_PRESETS[name].label || '原声'));
 }
 function toggleAudioEq() {
   audioEffects.enabled = audioEffects.enabled !== true;
   if (audioEffects.enabled && (!audioEffects.preset || audioEffects.preset === 'flat')) audioEffects.preset = 'custom';
-  updateAudioEffectsControls();
-  applyAudioEffects();
-  saveAudioEffectsSettings();
+  commitAudioEffectsChange(audioEffects.enabled);
   showToast(audioEffects.enabled ? '均衡器已开启' : '均衡器已关闭');
 }
 function setAudioEnvironment(name) {
   var env=AUDIO_ENVIRONMENTS[name]||AUDIO_ENVIRONMENTS.off;
   audioEffects.environment=Object.prototype.hasOwnProperty.call(AUDIO_ENVIRONMENTS,name)?name:'off';
   audioEffects.roomSize=env.size;audioEffects.reverbDecay=env.decay;audioEffects.reverbWet=env.wet;
-  updateAudioEffectsControls();applySoundFieldEffects();saveAudioEffectsSettings();
+  commitAudioEffectsChange(audioEffects.environment !== 'off');
   showToast('环境声场: '+env.label);
 }
 function toggleSpatialAudio() {
   audioEffects.spatialEnabled=audioEffects.spatialEnabled!==true;
   if(audioEffects.spatialEnabled&&Number(audioEffects.orbitSpeed)<=0)audioEffects.orbitSpeed=.28;
-  updateAudioEffectsControls();applySoundFieldEffects();saveAudioEffectsSettings();
+  commitAudioEffectsChange(audioEffects.spatialEnabled);
   showToast(audioEffects.spatialEnabled?'3D 耳机环绕已开启':'3D 耳机环绕已关闭');
 }
 function toggleSmartMaster() {
-  audioEffects.masterEnabled=audioEffects.masterEnabled===false;
-  updateAudioEffectsControls();applySoundFieldEffects();saveAudioEffectsSettings();
+  audioEffects.masterEnabled=audioEffects.masterEnabled!==true;
+  commitAudioEffectsChange(audioEffects.masterEnabled);
   showToast(audioEffects.masterEnabled?'智能削峰保护已开启':'智能削峰保护已关闭');
 }
 function toggleSmartDj() {
   audioEffects.smartDj=audioEffects.smartDj!==true;
-  updateAudioEffectsControls();saveAudioEffectsSettings();
+  commitAudioEffectsChange(audioEffects.smartDj);
   showToast(audioEffects.smartDj?'智能 DJ 转场已开启':'智能 DJ 转场已关闭');
 }
 var AUDIO_PROFILE_STORE_KEY='mineradio-custom-audio-profiles-v1';
 function readCustomAudioProfiles(){try{var p=JSON.parse(localStorage.getItem(AUDIO_PROFILE_STORE_KEY)||'[]');return Array.isArray(p)?p:[];}catch(e){return[];}}
-function audioProfileSnapshot(name){return{name:name,createdAt:Date.now(),settings:JSON.parse(JSON.stringify(audioEffects))};}
+function audioProfileSnapshot(name){
+  var settings = JSON.parse(JSON.stringify(audioEffects));
+  delete settings.outputEnabled;
+  return {name:name,createdAt:Date.now(),settings:settings};
+}
 function saveCustomAudioProfile(){
   var input=document.getElementById('audio-profile-name'),name=String(input&&input.value||'').trim().slice(0,32);
   if(!name){if(input){input.focus();input.classList.add('error');setTimeout(function(){input.classList.remove('error');},700);}showToast('请先输入音效方案名称');return;}
@@ -42821,7 +42909,9 @@ function applyCustomAudioProfile(index){
   var profile=readCustomAudioProfiles()[index];if(!profile||!profile.settings)return;
   Object.keys(profile.settings).forEach(function(key){audioEffects[key]=profile.settings[key];});
   audioEffects.eqGains=EQ_BANDS.map(function(_,i){return clampRange(Number(audioEffects.eqGains&&audioEffects.eqGains[i])||0,-18,18);});
-  updateAudioEffectsControls();applyAudioEffects();applySoundFieldEffects(true);saveAudioEffectsSettings();showToast('已载入音效方案: '+profile.name);
+  audioEffects.outputEnabled = Object.values(configuredAudioEffects(audioEffects)).some(Boolean);
+  commitAudioEffectsChange();
+  showToast('已载入音效方案: '+profile.name);
 }
 function deleteCustomAudioProfile(index){
   var profiles=readCustomAudioProfiles(),profile=profiles[index];if(!profile||!window.confirm('删除音效方案“'+profile.name+'”？'))return;
