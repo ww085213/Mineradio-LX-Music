@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6)](#运行与打包)
 [![Electron](https://img.shields.io/badge/Electron-Desktop-47848F)](#技术栈)
 
-[**Windows 下载**](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v1.7.0/Mineradio.Setup.1.7.0.exe) · [**GitHub Release**](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v1.7.0) · [**抖音项目演示**](https://v.douyin.com/eRlkIQrTOTw/)
+[**Windows 下载（2.0 测试版）**](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Setup.2.0.0-test.exe) · [**GitHub Release**](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.0.0) · [**抖音项目演示**](https://v.douyin.com/eRlkIQrTOTw/)
 
 ## 项目预览
 
@@ -29,7 +29,7 @@
 
 粒子可视化、双语歌词与实时频谱组合展示，体现桌面音乐播放器的沉浸式视觉能力。
 
-> 截图来自当前版本实际运行界面，项目仍在持续迭代。
+> 截图为此前版本实际运行界面，项目仍在持续迭代。
 
 ## 项目亮点
 
@@ -100,7 +100,23 @@ AI Agent「小M」不仅用于文本聊天，而是将播放器已有能力封�
 
 ---
 
-## 最新版本：1.7.0
+## 最新版本：2.0 测试版（v2.0.0）
+
+[下载 Windows 安装包](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Setup.2.0.0-test.exe) / [查看完整更新说明](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.0.0) / [本版本源码材料](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)
+
+Windows 10/11 x64，自愿升级测试版，非强制更新。已在 Windows 实机验证 1.7.0 覆盖升级及测试歌单、搜索历史、音质设置迁移；升级前仍建议备份重要数据。
+
+### 2.0 主要更新
+
+- 网易云、QQ 音乐、酷狗、Apple Music 独立账号授权和选中歌单同步；汽水扫码仍待验证，支持公开分享歌单导入。
+- 默认 15 秒交叉过渡，可调 1–25 秒；优化后台切歌、暂停响应和下一首优先播放。
+- 音乐库按平台及本地来源分组、真实榜单与主题电台、搜索历史和更多操作热键。
+- Folia v0.8.4 歌词动画、独立歌词效果预设，小M 七种动态角色及更多自然语言操作。
+- 统一液态玻璃风格界面、全屏自动隐藏及 Windows 任务栏媒体控制，提供百度和夸克网盘更新入口。
+
+Apple Music 插件随包提供，仅用于账号授权及歌单同步，实际音乐播放仍使用用户合法启用的音源。其他设备兼容性及汽水登录仍需进一步测试。此版本暂只发布 Windows 安装包。
+
+## 上一正式版本：1.7.0
 
 [下载 Windows 安装包](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v1.7.0/Mineradio.Setup.1.7.0.exe) / [查看 v1.7.0 Release](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v1.7.0)
 
@@ -134,7 +150,7 @@ AI Agent「小M」不仅用于文本聊天，而是将播放器已有能力封�
 
 ## AI Agent 小M
 
-点击小M悬浮球即可打开对话面板，也可以使用 `Alt+A`；在高级设置中可以隐藏悬浮球，全局热键 `Ctrl+Alt+A` 仍可唤起。
+2.0 测试版点击小M动态角色即可打开对话面板，也可以使用 `Alt+A`；在高级设置中可以隐藏小M，全局热键 `Ctrl+Alt+A` 仍可唤起。
 
 可使用类似下面的自然语言命令：
 
@@ -155,6 +171,8 @@ npm start
 ```
 
 ### Windows 打包
+
+以下为 1.7.0 发布版的构建方式。2.0 测试版的源码材料请参见[发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)，仓库默认分支的构建内容不等同于 2.0 测试安装包。
 
 构建 1.7.0 发布版时，请先切换至 `v1.7.0` 标签，再按其中的 `lyric-viz-bridge/README.md` 构建并同步歌词引擎输出。
 
@@ -181,7 +199,7 @@ macOS DMG 需在 macOS 环境执行 `npm run build:mac`。
 - FFmpeg 8.1.1、RePKG v0.4.0-alpha 及第三方许可说明
 - 安全覆盖升级、路径校验和卸载保护逻辑
 
-不包含 LX Music 程序本体、内置音乐音源、平台账号登录能力，或任何歌曲、歌词、封面、壁纸等版权内容。
+不包含 LX Music 程序本体、预置第三方音乐音源或歌曲等版权资源。2.0 测试版增加账号授权及歌单同步能力，账号授权与播放来源独立管理。
 
 ## 作者支持
 
@@ -198,7 +216,7 @@ macOS DMG 需在 macOS 环境执行 `npm run build:mac`。
 ## 原项目、授权与使用声明
 
 - 本项目基于 [XxHuberrr/Mineradio](https://github.com/XxHuberrr/Mineradio) 修改维护，是非官方二创版本。
-- Mineradio 原有代码沿用 **GPL-3.0-only**；1.7.0 发布版中的 Folia 歌词渲染代码遵循 **AGPL-3.0**，其要求适用于包含该代码的组合版本。对应源码见 `v1.7.0` 标签。
+- Mineradio 原有代码沿用 **GPL-3.0-only**；1.7.0 发布版中的 Folia 歌词渲染代码遵循 **AGPL-3.0**，其要求适用于包含该代码的组合版本。1.7.0 对应源码见 `v1.7.0` 标签；2.0 测试版的相关源码与许可说明在[发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)中。
 - 本项目不代表原作者、网易云音乐、QQ 音乐、腾讯音乐娱乐集团或其他第三方平台的官方版本。
 - 用户应确保对自行导入的本地文件、音源脚本和第三方链接拥有合法使用权限，并遵守相关平台条款。
 - 禁止将本项目用于盗版音乐、违规抓取、绕过平台限制、传播侵权内容或其他违法违规用途。
