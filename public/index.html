@@ -27904,7 +27904,7 @@ function applyOriginalLyricsState() {
 function parseCustomLyricText(text) {
   var raw = String(text || '').trim();
   if (!raw) return [];
-  var lrcLines = parseLyricText(raw);
+  var lrcLines = parseLyricText(raw, true);
   if (lrcLines.length && !lrcLines.every(function(line){ return isNoLyricText(line.text); })) {
     return lrcLines.map(function(line){
       var copy = cloneLyricLine(line);
@@ -27935,7 +27935,7 @@ function applyCustomLyricState(song, silent) {
     return false;
   }
   lyricSourceMode = 'custom';
-  lyricsHasNativeKaraoke = false;
+  lyricsHasNativeKaraoke = lines.some(function(line){ return line.words && line.words.length; });
   lyricsTimingSource = lines[0] && lines[0].source === 'custom-lrc' ? 'custom-lrc' : 'custom-text';
   lyricsLines = withLyricFallback(lines);
   if (lyricsLines.length && lyricsLines[0].fallback) lyricsTimingSource = 'fallback';
@@ -33361,11 +33361,11 @@ function applyLocalOriginalLyricsState(song) {
   var text = song && String(song.localLyricText || song.localOnlineLyricText || '').trim();
   var yrcText = song && !song.localLyricFile ? String(song.localOnlineYrcText || '').trim() : '';
   var lines = yrcText ? parseYrcText(yrcText) : (text ? parseLocalLyricText(text) : []);
-  var nativeKaraoke = !!(yrcText && lines.some(function(line){ return line.words && line.words.length; }));
+  var nativeKaraoke = lines.some(function(line){ return line.words && line.words.length; });
   var translationText = song && String(song.localTranslationText || '').trim();
   if (translationText) lines = mergeLyricTranslations(lines, parseLyricText(translationText));
   var timingSource = lines.length
-    ? (nativeKaraoke ? 'wy-yrc' : (lines[0].source === 'local-lrc' ? 'local-lrc' : 'local-text'))
+    ? (yrcText && nativeKaraoke ? 'wy-yrc' : (lines[0].source === 'local-lrc' ? 'local-lrc' : 'local-text'))
     : 'fallback';
   setOriginalLyricsState(withLyricFallback(lines), nativeKaraoke, timingSource);
   applyPreferredLyricsForCurrent(true);
@@ -34739,16 +34739,52 @@ function parseLxWordLyricText(text) {
   });
   return finalizeLyricLineDurations(lines);
 }
-function parseLyricText(text) {
+function parseWordTimedLrcLine(line, tags, hasAngleTags) {
+  // Consecutive leading [time] tags repeat the whole line. In enhanced LRC
+  // the first <time> after a line tag can be a delayed word start.
+  if (line.slice(0, tags[0].index).trim()) return null;
+  var words = [], text = '', endTime = null, space = false;
+  for (var i = 0; i < tags.length; i++) {
+    var tag = tags[i], next = tags[i + 1];
+    if (next && next.t < tag.t) return null;
+    var raw = line.slice(tag.end, next ? next.index : line.length);
+    var part = normalizeLyricRowText(raw);
+    if (!part) continue;
+    if (!next && !words.length && !hasAngleTags) return null;
+    if (text && (space || /^\s/.test(raw))) part = ' ' + part;
+    space = /\s$/.test(raw);
+    var c0 = text.length;
+    text += part;
+    endTime = next ? next.t : null;
+    words.push({
+      text: part, t: tag.t, d: next ? Math.max(0.04, next.t - tag.t) : null,
+      c0: c0, c1: text.length
+    });
+  }
+  if (!words.length) return null;
+  return { t:tags[0].t, text:text, words:words, duration:endTime === null ? 0 : endTime - tags[0].t };
+}
+function parseLyricText(text, allowWordTiming) {
   var entries = [], reg = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
   String(text || '').split(/\r?\n/).forEach(function(line){
-    var times = [], m;
+    var original = line;
+    if (allowWordTiming) line = line.replace(/<(\d{1,2}:\d{1,2}(?:\.\d{1,3})?)>/g, '[$1]');
+    var tags = [], m;
     reg.lastIndex = 0;
-    while ((m = reg.exec(line))) times.push(lyricTagTimeToSeconds(m[1], m[2], m[3]));
-    if (!times.length) return;
+    while ((m = reg.exec(line))) {
+      tags.push({ t:lyricTagTimeToSeconds(m[1], m[2], m[3]), index:m.index, end:reg.lastIndex });
+    }
+    if (!tags.length) return;
+    if (allowWordTiming && tags.length > 1) {
+      var timed = parseWordTimedLrcLine(line, tags, original !== line);
+      if (timed) {
+        entries.push(timed);
+        return;
+      }
+    }
     var txt = line.replace(reg, '').trim();
     if (!txt) return;
-    times.forEach(function(t){ entries.push({ t: t, text: txt }); });
+    tags.forEach(function(tag){ entries.push({ t: tag.t, text: txt }); });
   });
   var buckets = {}, ordered = [];
   entries.forEach(function(entry){
@@ -34762,6 +34798,7 @@ function parseLyricText(text) {
       row = normalizeLyricRowText(row);
       if (!row) return;
       var norm = row.toLowerCase();
+      if (entry.words && (!bucket.texts.length || bucket.texts[0] === row)) bucket.timing = entry;
       if (bucket.seen[norm]) return;
       bucket.seen[norm] = true;
       if (bucket.texts.length < 2) bucket.texts.push(row);
@@ -34770,17 +34807,30 @@ function parseLyricText(text) {
   var lines = ordered.map(function(bucket){
     var text = bucket.texts[0] || '';
     var translation = bucket.texts.length > 1 ? bucket.texts.slice(1).join('\n') : '';
-    return {
+    var line = {
       t: bucket.t,
       text: text,
       translation: translation,
       source: bucket.texts.length > 1 ? 'lrc-bilingual' : 'lrc',
       charCount: Math.max(1, text.replace(/\n/g, '').length)
     };
+    if (bucket.timing) {
+      line.words = bucket.timing.words;
+      line.duration = bucket.timing.duration;
+    }
+    return line;
   }).filter(function(line){
     return line.text && !isNoLyricText(line.text);
   });
-  return finalizeLyricLineDurations(lines);
+  finalizeLyricLineDurations(lines);
+  if (allowWordTiming) {
+    lines.forEach(function(line){
+      if (!line.words) return;
+      var last = line.words[line.words.length - 1];
+      if (last.d === null) last.d = Math.max(0.04, line.t + line.duration - last.t);
+    });
+  }
+  return lines;
 }
 function parseYrcText(text) {
   var lines = [];
