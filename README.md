@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6)](#运行与打包)
 [![Electron](https://img.shields.io/badge/Electron-Desktop-47848F)](#技术栈)
 
-[**Windows 下载（2.0 测试版）**](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Setup.2.0.0-test.exe) · [**GitHub Release**](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.0.0) · [**抖音项目演示**](https://v.douyin.com/eRlkIQrTOTw/)
+[**Windows 下载（2.1.0 正式版）**](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.Setup.2.1.0.exe) · [**GitHub Release**](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.1.0) · [**抖音项目演示**](https://v.douyin.com/eRlkIQrTOTw/)
 
 ## 项目预览
 
@@ -100,7 +100,20 @@ AI Agent「小M」不仅用于文本聊天，而是将播放器已有能力封�
 
 ---
 
-## 最新版本：2.0 测试版（v2.0.0）
+## 最新正式版：2.1.0（v2.1.0）
+
+[下载 Windows 安装包](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.Setup.2.1.0.exe) / [完整更新说明](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.1.0) / [对应源码材料](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.Source.2.1.0.zip) / [SHA-256 校验](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.2.1.0.SHA256.txt)
+
+Windows 10/11 x64，自愿选择升级，非强制更新。升级前建议备份重要歌单与设置；安装包未使用 Windows 商业签名。
+
+- 切歌时复用已缓冲的下一首。当前歌曲缓冲不足时，优先保证当前播放。
+- 保留手选音源，备用音源按近期解析速度和成功率排序。
+- 缺词或缺译时自动跨平台匹配，匹配成功后可在本机复用。
+- 桌面歌词跟随当前演唱的词，优化双语排版、间奏和文字上跳时的显示。
+
+在线功能依赖平台授权及网络环境，实际提速幅度以使用环境为准。
+
+## 上一测试版：2.0（v2.0.0）
 
 [下载 Windows 安装包](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Setup.2.0.0-test.exe) / [查看完整更新说明](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v2.0.0) / [本版本源码材料](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)
 
@@ -116,7 +129,7 @@ Windows 10/11 x64，自愿升级测试版，非强制更新。已在 Windows 实
 
 Apple Music 插件随包提供，仅用于账号授权及歌单同步，实际音乐播放仍使用用户合法启用的音源。其他设备兼容性及汽水登录仍需进一步测试。此版本暂只发布 Windows 安装包。
 
-## 上一正式版本：1.7.0
+## 历史正式版本：1.7.0
 
 [下载 Windows 安装包](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v1.7.0/Mineradio.Setup.1.7.0.exe) / [查看 v1.7.0 Release](https://github.com/ww085213/Mineradio-LX-Music/releases/tag/v1.7.0)
 
@@ -172,6 +185,8 @@ npm start
 
 ### Windows 打包
 
+最新 2.1.0 对应源码与构建指南见 [2.1.0 源码发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.Source.2.1.0.zip)，默认分支不等同于安装包。
+
 以下为 1.7.0 发布版的构建方式。2.0 测试版的源码材料请参见[发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)，仓库默认分支的构建内容不等同于 2.0 测试安装包。
 
 构建 1.7.0 发布版时，请先切换至 `v1.7.0` 标签，再按其中的 `lyric-viz-bridge/README.md` 构建并同步歌词引擎输出。
@@ -216,7 +231,7 @@ macOS DMG 需在 macOS 环境执行 `npm run build:mac`。
 ## 原项目、授权与使用声明
 
 - 本项目基于 [XxHuberrr/Mineradio](https://github.com/XxHuberrr/Mineradio) 修改维护，是非官方二创版本。
-- Mineradio 原有代码沿用 **GPL-3.0-only**；1.7.0 发布版中的 Folia 歌词渲染代码遵循 **AGPL-3.0**，其要求适用于包含该代码的组合版本。1.7.0 对应源码见 `v1.7.0` 标签；2.0 测试版的相关源码与许可说明在[发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)中。
+- Mineradio 原有代码沿用 **GPL-3.0-only**；1.7.0 发布版中的 Folia 歌词渲染代码遵循 **AGPL-3.0**，其要求适用于包含该代码的组合版本。1.7.0 对应源码见 `v1.7.0` 标签；2.0 测试版的相关源码与许可说明在[发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.0.0/Mineradio.Source.2.0.0-test.zip)中。 2.1.0 相关源码、许可及来源说明见 [2.1.0 源码发布附件](https://github.com/ww085213/Mineradio-LX-Music/releases/download/v2.1.0/Mineradio.Source.2.1.0.zip)。
 - 本项目不代表原作者、网易云音乐、QQ 音乐、腾讯音乐娱乐集团或其他第三方平台的官方版本。
 - 用户应确保对自行导入的本地文件、音源脚本和第三方链接拥有合法使用权限，并遵守相关平台条款。
 - 禁止将本项目用于盗版音乐、违规抓取、绕过平台限制、传播侵权内容或其他违法违规用途。
